@@ -1,13 +1,30 @@
 """Chat simulado de WhatsApp en la terminal."""
 
 import argparse
+import json
+import logging
 import sys
 from collections.abc import Sequence
 
+from rich.console import Console
+from rich.json import JSON
+from rich.panel import Panel
+from rich.prompt import IntPrompt
+from rich.table import Table
+
 from proyecto_agil import __version__
-from proyecto_agil.config import ConfigError, load_settings
+from proyecto_agil.agente import Agente, PasoTraza, Sesion
+from proyecto_agil.config import DIR_DATOS, ConfigError, load_settings
+from proyecto_agil.herramientas import Herramientas
+from proyecto_agil.llm import crear_proveedor
+from proyecto_agil.models import Cliente
+from proyecto_agil.politicas import cargar_politicas
+from proyecto_agil.prompts import mensaje_inicial
+from proyecto_agil.repositorio import RepositorioClientes
 
 EXIT_CONFIG_ERROR = 2
+COMANDO_SALIR = "/salir"
+ANCHO_BURBUJA = 70
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -32,13 +49,108 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    build_parser().parse_args(argv)
+    args = build_parser().parse_args(argv)
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
 
     try:
-        load_settings()
+        settings = load_settings()
+        repositorio = RepositorioClientes.desde_json(DIR_DATOS / "clientes.json")
+        politicas = cargar_politicas(DIR_DATOS / "politicas.yaml")
     except ConfigError as exc:
         print(exc, file=sys.stderr)
         return EXIT_CONFIG_ERROR
 
-    print("El chat simulado aún no está implementado.")
+    herramientas = Herramientas(repositorio, politicas)
+    agente = Agente(crear_proveedor(settings), herramientas, settings.max_iteraciones)
+    consola = Console()
+
+    try:
+        cliente = _elegir_cliente(consola, repositorio.listar())
+        sesion = agente.iniciar_sesion(cliente)
+        _chatear(consola, agente, sesion, cliente, mostrar_traza=args.traza)
+    except (KeyboardInterrupt, EOFError):
+        consola.print("\n[dim]Demo terminada.[/]")
     return 0
+
+
+def _elegir_cliente(consola: Console, clientes: list[Cliente]) -> Cliente:
+    tabla = Table(title="Clientes de la campaña (datos ficticios)")
+    for columna in ("#", "Cliente", "Tipo", "Saldo vencido", "Mora", "Promesas incump.", "Cédula"):
+        tabla.add_column(columna)
+    for numero, cliente in enumerate(clientes, start=1):
+        tabla.add_row(
+            str(numero),
+            cliente.nombre,
+            cliente.tipo,
+            f"${cliente.saldo_vencido}",
+            f"{cliente.dias_mora} días",
+            str(cliente.promesas_incumplidas),
+            f"…{cliente.cedula_ultimos4}",
+        )
+    consola.print(tabla)
+    opciones = [str(numero) for numero in range(1, len(clientes) + 1)]
+    eleccion = IntPrompt.ask("Elige el cliente a contactar", choices=opciones, console=consola)
+    return clientes[eleccion - 1]
+
+
+def _chatear(
+    consola: Console, agente: Agente, sesion: Sesion, cliente: Cliente, *, mostrar_traza: bool
+) -> None:
+    consola.rule(f"WhatsApp · {cliente.nombre} · {cliente.telefono}")
+    consola.print(f"[dim]Escribe como si fueras el cliente. {COMANDO_SALIR} para terminar.[/]\n")
+    _burbuja_agente(consola, mensaje_inicial(cliente))
+
+    while not sesion.escalada:
+        texto = consola.input("[bold cyan]Tú ›[/] ").strip()
+        if not texto:
+            continue
+        if texto.lower() == COMANDO_SALIR:
+            break
+
+        pasos_previos = len(sesion.traza)
+        with consola.status("Ágil está escribiendo…"):
+            respuesta = agente.responder(sesion, texto)
+        if mostrar_traza:
+            for paso in sesion.traza[pasos_previos:]:
+                _mostrar_paso(consola, paso)
+        _burbuja_agente(consola, respuesta)
+
+    _mostrar_resultado(consola, sesion)
+
+
+def _burbuja_agente(consola: Console, texto: str) -> None:
+    consola.print(
+        Panel(
+            texto,
+            title="Ágil · Liberty",
+            title_align="left",
+            border_style="green",
+            width=ANCHO_BURBUJA,
+        )
+    )
+
+
+def _mostrar_paso(consola: Console, paso: PasoTraza) -> None:
+    icono = "🔧" if paso.tipo == "herramienta" else "⚠️"
+    contenido = json.dumps(
+        {"argumentos": paso.argumentos, "resultado": paso.resultado},
+        ensure_ascii=False,
+        default=str,
+    )
+    consola.print(Panel(JSON(contenido), title=f"{icono} {paso.nombre}", border_style="dim yellow"))
+
+
+def _mostrar_resultado(consola: Console, sesion: Sesion) -> None:
+    caso = sesion.caso
+    if caso.escalamiento is not None:
+        resumen = (
+            f"Escalado a un asesor humano · caso [bold]{caso.escalamiento.numero_caso}[/] · "
+            f"motivo: {caso.escalamiento.motivo}"
+        )
+    elif caso.promesa is not None:
+        cuotas = ", ".join(f"${c.monto} el {c.fecha.isoformat()}" for c in caso.promesa.cuotas)
+        resumen = f"Promesa de pago registrada: {cuotas}"
+    else:
+        resumen = "Conversación terminada sin acuerdo ni escalamiento."
+    consola.rule("Resultado de la gestión")
+    consola.print(resumen)
