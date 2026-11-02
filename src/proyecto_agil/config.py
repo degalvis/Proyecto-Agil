@@ -1,11 +1,15 @@
 """Configuración de la aplicación, leída de variables de entorno y de un `.env` opcional."""
 
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 URL_API_KEY_GEMINI = "https://aistudio.google.com/apikey"
+
+# Datos mock y políticas viven en la raíz del repositorio (no dependen del directorio actual).
+DIR_DATOS = Path(__file__).resolve().parents[2] / "data"
 
 
 class ConfigError(Exception):
