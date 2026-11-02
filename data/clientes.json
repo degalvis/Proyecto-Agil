@@ -1,0 +1,91 @@
+[
+  {
+    "id": "CLI-001",
+    "nombre": "María Fernández",
+    "telefono": "+507 6123-4501",
+    "cedula_ultimos4": "4821",
+    "tipo": "residencial",
+    "servicios": ["Internet fibra 300 Mbps"],
+    "saldo_vencido": "38.50",
+    "dias_mora": 10,
+    "promesas_incumplidas": 0,
+    "historial_pagos": [
+      {"fecha": "2026-09-05", "monto": "38.50", "canal": "app Mi Liberty"},
+      {"fecha": "2026-08-04", "monto": "38.50", "canal": "app Mi Liberty"},
+      {"fecha": "2026-07-03", "monto": "38.50", "canal": "app Mi Liberty"}
+    ]
+  },
+  {
+    "id": "CLI-002",
+    "nombre": "Carlos Mendoza",
+    "telefono": "+507 6234-5602",
+    "cedula_ultimos4": "1937",
+    "tipo": "residencial",
+    "servicios": ["Internet fibra 500 Mbps", "TV cable HD"],
+    "saldo_vencido": "145.00",
+    "dias_mora": 45,
+    "promesas_incumplidas": 0,
+    "historial_pagos": [
+      {"fecha": "2026-08-20", "monto": "72.50", "canal": "sucursal"},
+      {"fecha": "2026-07-18", "monto": "72.50", "canal": "sucursal"}
+    ]
+  },
+  {
+    "id": "CLI-003",
+    "nombre": "Ana Rodríguez",
+    "telefono": "+507 6345-6703",
+    "cedula_ultimos4": "5562",
+    "tipo": "residencial",
+    "servicios": ["Internet fibra 200 Mbps", "Telefonía fija"],
+    "saldo_vencido": "210.75",
+    "dias_mora": 95,
+    "promesas_incumplidas": 0,
+    "historial_pagos": [
+      {"fecha": "2026-06-30", "monto": "70.25", "canal": "banca en línea"}
+    ]
+  },
+  {
+    "id": "CLI-004",
+    "nombre": "Luis Pérez",
+    "telefono": "+507 6456-7804",
+    "cedula_ultimos4": "7718",
+    "tipo": "residencial",
+    "servicios": ["Internet fibra 300 Mbps", "TV cable"],
+    "saldo_vencido": "89.90",
+    "dias_mora": 30,
+    "promesas_incumplidas": 2,
+    "historial_pagos": [
+      {"fecha": "2026-08-29", "monto": "44.95", "canal": "banca en línea"}
+    ]
+  },
+  {
+    "id": "CLI-005",
+    "nombre": "Comercial Istmo S.A.",
+    "telefono": "+507 6567-8905",
+    "cedula_ultimos4": "3304",
+    "tipo": "empresarial",
+    "servicios": ["Internet dedicado 1 Gbps", "Telefonía empresarial 10 líneas"],
+    "saldo_vencido": "1850.00",
+    "dias_mora": 20,
+    "promesas_incumplidas": 0,
+    "historial_pagos": [
+      {"fecha": "2026-09-12", "monto": "1850.00", "canal": "transferencia bancaria"},
+      {"fecha": "2026-08-11", "monto": "1850.00", "canal": "transferencia bancaria"}
+    ]
+  },
+  {
+    "id": "CLI-006",
+    "nombre": "Rosa Castillo",
+    "telefono": "+507 6678-9006",
+    "cedula_ultimos4": "2645",
+    "tipo": "residencial",
+    "servicios": ["Internet fibra 200 Mbps"],
+    "saldo_vencido": "64.20",
+    "dias_mora": 15,
+    "promesas_incumplidas": 0,
+    "historial_pagos": [
+      {"fecha": "2026-10-28", "monto": "64.20", "canal": "banca en línea (pendiente de aplicar)"},
+      {"fecha": "2026-09-14", "monto": "64.20", "canal": "banca en línea"}
+    ]
+  }
+]

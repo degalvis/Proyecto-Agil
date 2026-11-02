@@ -1,0 +1,22 @@
+# Reglas de negocio del agente de cobranza. Las edita el equipo de cobranza, sin tocar código.
+# Los valores son SUPUESTOS del prototipo; en producción los define LLA.
+version: "2026-11-01"
+
+promesa_pago:
+  max_dias_plazo: 15        # La última cuota debe pagarse como máximo 15 días después de hoy.
+  max_cuotas: 2             # 1 cuota = pago total.
+
+escalamiento:
+  max_dias_mora_para_agente: 90       # Con más días de mora, el caso lo gestiona un humano.
+  max_promesas_incumplidas: 1         # Más promesas incumplidas que esto => humano.
+  monto_maximo_para_agente: 500.00    # USD. Saldos mayores => humano.
+  escalar_empresariales: true         # Los clientes empresariales tienen ejecutivo asignado.
+
+conversacion:
+  max_intentos_verificacion: 2
+
+pago:
+  canales:
+    - "App Mi Liberty"
+    - "Banca en línea (Banco General, Banistmo, BAC)"
+    - "Sucursales de Liberty y puntos de pago autorizados"
