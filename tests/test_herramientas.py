@@ -71,6 +71,30 @@ def test_repeated_failed_verification_escalates(
     assert repositorio.escalamientos == [caso.escalamiento]
 
 
+def test_verifying_twice_reports_already_verified(herramientas: Herramientas) -> None:
+    caso = caso_verificado(herramientas, "CLI-001")
+
+    resultado = herramientas.ejecutar("verificar_identidad", {"ultimos_4_cedula": "0000"}, caso)
+
+    assert resultado == {"ok": True, "mensaje": "La identidad ya estaba verificada."}
+    assert caso.intentos_verificacion == 0
+
+
+def test_failed_verification_blocks_other_tools(herramientas: Herramientas) -> None:
+    caso = EstadoCaso(cliente_id="CLI-001", hoy=HOY)
+    herramientas.ejecutar("verificar_identidad", {"ultimos_4_cedula": "0000"}, caso)
+    herramientas.ejecutar("verificar_identidad", {"ultimos_4_cedula": "1111"}, caso)
+
+    # Ni siquiera los dígitos correctos sirven ya: el caso pasó a un humano.
+    reintento = herramientas.ejecutar("verificar_identidad", {"ultimos_4_cedula": "4821"}, caso)
+    saldo = herramientas.ejecutar("consultar_saldo", {}, caso)
+
+    assert reintento["ok"] is False
+    assert saldo["ok"] is False
+    assert "escalado" in saldo["motivo"]
+    assert caso.verificada is False
+
+
 # --- Consulta de saldo ---
 
 
