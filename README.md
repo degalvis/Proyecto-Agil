@@ -38,7 +38,7 @@ uv run proyecto-agil           # chat simulado
 uv run proyecto-agil --traza   # muestra cada paso interno del agente
 ```
 
-1. Elige uno de los 6 clientes ficticios. La tabla muestra los últimos 4 dígitos de su cédula,
+1. Elige uno de los 8 clientes ficticios. La tabla muestra los últimos 4 dígitos de su cédula,
    que necesitarás para verificar la identidad.
 2. El agente envía la plantilla inicial de la campaña (no menciona la deuda hasta verificar).
 3. Responde como si fueras el cliente. Escribe `/salir` para terminar.
@@ -49,7 +49,9 @@ Escenarios sugeridos:
 | Cliente | Qué probar | Resultado esperado |
 |---|---|---|
 | 1. María Fernández | Verifica y di que pagas el viernes | Promesa de pago total |
-| 2. Carlos Mendoza | Pide pagar en 30 días | La herramienta rechaza; el agente ofrece hasta 2 cuotas en 15 días |
+| 2. Carlos Mendoza | Pide 3 cuotas en un mes | Mora 60: se acepta (hasta 3 cuotas en 30 días) |
+| 7. Jorge Batista | Pide pagar en 30 días | Mora 30: la herramienta rechaza; el agente ofrece hasta 2 cuotas en 15 días |
+| 8. Elena Quintero | Pide 3 cuotas | Mora 90: tono firme, solo condiciones estándar (2 cuotas en 15 días) |
 | 3. Ana Rodríguez | Verifica | Escala: más de 90 días de mora |
 | 4. Luis Pérez | Verifica | Escala: 2 promesas incumplidas |
 | 5. Comercial Istmo S.A. | Verifica | Escala: cliente empresarial con monto alto |
@@ -61,7 +63,49 @@ Los guiones paso a paso, con lo que debería verse en `--traza`, están en
 
 ## Arquitectura del prototipo
 
-TODO: flujo de un mensaje (cliente → agente → LLM → herramientas → políticas).
+Cómo fluye un mensaje del cliente:
+
+```
+ Cliente (CLI)
+     │  "Puedo pagar en 2 partes"
+     ▼
+ agente.py ── loop (máx. MAX_ITERACIONES por mensaje) ─────────────────────┐
+     │  system prompt + historial + definiciones de herramientas           │
+     ▼                                                                     │
+ llm.py ── ProveedorLLM (Gemini) ── devuelve texto o llamadas a herramientas
+     │                                                                     │
+     │  si pide una herramienta                                            │
+     ▼                                                                     │
+ herramientas.py ── valida argumentos y reglas ── resultado {ok, ...} ─────┘
+     │   verificar_identidad · consultar_saldo · registrar_promesa_pago · escalar_a_humano
+     ▼
+ politicas.py (politicas.yaml) + repositorio.py (clientes.json)
+```
+
+1. El cliente escribe y el agente agrega el mensaje al historial de la sesión.
+2. El agente llama al LLM con el system prompt, el historial y las herramientas disponibles.
+3. Si el LLM pide una herramienta, el código la ejecuta. La herramienta valida contra las
+   políticas y devuelve un resultado estructurado (`{"ok": false, "motivo": ...}` si rechaza), que
+   vuelve al LLM para que se adapte.
+4. Cuando el LLM responde con texto, esa es la respuesta al cliente.
+5. Si el LLM falla o se alcanza el límite de iteraciones, el código escala el caso a un humano. El
+   cliente nunca se queda sin respuesta.
+
+**Políticas por segmento de mora.** `data/politicas.yaml` define segmentos por días de mora y cada
+uno fija qué puede ofrecer el agente y con qué tono:
+
+| Segmento | Mora | Condiciones | Tono |
+|---|---|---|---|
+| Temprana | 1–15 días | Solo pago total, plazo ≤ 7 días | Amable, de recordatorio |
+| Mora 30 | 16–30 días | Hasta 2 cuotas, plazo ≤ 15 días | Cordial y claro |
+| Mora 60 | 31–60 días | Hasta 3 cuotas, plazo ≤ 30 días | Empático |
+| Mora 90 | 61–90 días | Hasta 2 cuotas, plazo ≤ 15 días; 1 promesa incumplida ya escala | Respetuoso y firme |
+| Más de 90 | > 90 días | Escala a recuperación especializada | — |
+| Empresarial | cualquiera | Escala a su ejecutivo de cuenta | Formal |
+
+En todos los segmentos escalan además los saldos de más de 500 USD y los clientes con más de 1
+promesa incumplida. Cambiar una condición solo requiere editar el YAML; el archivo se valida al
+iniciar y, si es inválido, el programa falla con un mensaje claro.
 
 | Prototipo          | Producción en AWS (propuesta)                      |
 |--------------------|----------------------------------------------------|
@@ -83,7 +127,25 @@ TODO: flujo de un mensaje (cliente → agente → LLM → herramientas → polí
   recibe `cliente_id` ni teléfono del modelo, por lo que este no puede consultar los datos de otra
   persona aunque un mensaje intente manipularlo. En producción, el número vendría del webhook de
   AWS End User Messaging Social.
-- TODO: capa de abstracción del LLM.
+- **Las reglas de dinero se validan en código, no en el prompt.** El prompt define el tono y el
+  comportamiento, pero cada límite (cuotas, plazos, monto exacto, cuándo escalar) lo comprueba la
+  herramienta. En las pruebas en vivo, el modelo llegó a intentar registrar un pago de 1 dólar tras
+  una manipulación, y la herramienta lo rechazó.
+- **Las herramientas nunca lanzan excepciones al agente.** Devuelven `{"ok": false, "motivo": ...}`
+  con una alternativa cuando existe, para que el modelo explique el rechazo y ofrezca una opción
+  válida en lugar de romper la conversación.
+- **Motivos de escalamiento validados.** Los motivos de política (`mora_excedida`,
+  `monto_excedido`, etc.) solo se aceptan si las reglas los indican para ese cliente. Los motivos
+  técnicos (`verificacion_fallida`, `limite_iteraciones`, `error_tecnico`) los usa solo el código.
+- **Una sola promesa por conversación, confirmada antes de registrarla.** Evita que el agente
+  registre y luego cambie compromisos de dinero. El agente debe resumir montos y fechas y esperar
+  el sí del cliente.
+- **Capa de abstracción del LLM.** El agente solo conoce el protocolo `ProveedorLLM` (un método
+  `generar`) y tipos neutrales (`MensajeUsuario`, `LlamadaHerramienta`, etc.). Esto tiene dos
+  ventajas:
+  - Cambiar a Amazon Bedrock requiere una clase nueva y cambiar `LLM_PROVIDER`, sin tocar el agente.
+  - El agente se puede probar sin red: los tests usan un `LLMFalso` con respuestas guionadas que
+    cumple el mismo protocolo.
 
 ## Tests y calidad
 
@@ -96,8 +158,36 @@ Con `make` disponible: `make check` (lint + tests) y `make install` (dependencia
 
 ## Supuestos y limitaciones
 
-TODO
+- **Datos ficticios.** Los 8 clientes de `data/clientes.json` son inventados y cubren un perfil
+  por segmento y por regla de escalamiento.
+- **Las políticas son supuestos.** Los segmentos, plazos, cuotas y límites de `politicas.yaml` son
+  valores razonables para el prototipo; en producción los define el equipo de cobranza de LLA.
+- **Sin persistencia.** El historial, las promesas y los escalamientos viven en memoria durante la
+  sesión. Cada ejecución empieza de cero.
+- **Sin WhatsApp real.** El CLI simula el canal: la plantilla inicial, el número del cliente y la
+  conversación.
+- **Verificación simple.** Los últimos 4 dígitos de la cédula bastan para el prototipo; en
+  producción haría falta un factor más fuerte.
+- **Fechas.** Las promesas se calculan con la fecha local de la máquina que corre la demo.
+- **El modelo no es determinista.** Las respuestas cambian entre ejecuciones. Las pruebas en vivo
+  (ver [docs/escenarios_demo.md](docs/escenarios_demo.md)) mostraron errores del modelo, como
+  interpretar mal fechas relativas. El código los contiene: ningún error del modelo produjo un
+  acuerdo fuera de política.
+- **Nivel gratuito de Gemini.** Tiene límites por minuto (error 429) y a veces el servicio está
+  saturado (503/504). En esos casos el agente reintenta una vez y luego escala con
+  `error_tecnico`. Si `gemini-3.8-flash` no responde, `gemini-3.5-flash-lite` funciona para la
+  demo.
 
 ## Próximos pasos
 
-TODO
+1. **`BedrockProvider`** con la Converse API, para alinear el prototipo con la arquitectura en AWS.
+2. **Evaluación automática**: correr los escenarios de demo con un script y verificar el resultado
+   de cada uno (promesa, escalamiento y motivo) en lugar de revisarlos a mano.
+3. **CI con GitHub Actions**: `uv sync --locked`, Ruff y pytest en cada push.
+4. **Persistencia y canal real**: sesiones y promesas en una base de datos (por ejemplo DynamoDB),
+   webhook de AWS End User Messaging Social y respeto de la ventana de 24 horas de WhatsApp.
+5. **Traspaso real a humanos**: enviar el resumen del caso a la cola de Amazon Connect.
+6. **Seguimiento de promesas**: recordatorios antes de cada fecha y actualización de
+   `promesas_incumplidas` cuando no se paga.
+7. **Métricas por segmento**: tasa de promesas logradas y cumplidas, y tasa de escalamiento, para
+   ajustar las políticas con datos.

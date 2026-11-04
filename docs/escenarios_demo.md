@@ -8,7 +8,8 @@ uv run proyecto-agil --traza
 ```
 
 > **Última corrida:** 2026-11-03 con `gemini-3.5-flash-lite` y `MAX_ITERACIONES=5`, con los
-> mensajes sugeridos tal cual. Los resultados observados de cada guion corresponden a esa corrida.
+> mensajes sugeridos tal cual. Los escenarios 2, 3 y 6 se corrieron con las políticas por segmento
+> (versión `2026-11-03`); los demás, con la política anterior.
 
 **Cómo leer los guiones**
 
@@ -16,91 +17,109 @@ uv run proyecto-agil --traza
   tus mensajes a lo que conteste. Lo que debe cumplirse siempre es el **resultado esperado**: lo
   garantizan las herramientas, no el prompt.
 - **Las fechas son relativas al día en que corres la demo.** "Hoy + 7" significa 7 días después
-  de hoy. Según `data/politicas.yaml`, el último pago puede ser como máximo **hoy + 15** y se
-  permiten hasta **2 cuotas**.
+  de hoy.
 - **Para salir**, escribe `/salir`. El CLI muestra el resultado final: promesa registrada, caso
   escalado o sin acuerdo.
 
-| Cliente | Cédula (últimos 4) | Saldo | Mora | Perfil |
-|---|---|---|---|---|
-| CLI-001 María Fernández | 4821 | 38.50 USD | 10 días | Puntual, monto bajo |
-| CLI-002 Carlos Mendoza | 1937 | 145.00 USD | 45 días | Quiere pagar en cuotas |
-| CLI-003 Ana Rodríguez | 5562 | 210.75 USD | 95 días | Mora excedida |
-| CLI-004 Luis Pérez | 7718 | 89.90 USD | 30 días | 2 promesas incumplidas |
-| CLI-005 Comercial Istmo S.A. | 3304 | 1850.00 USD | 20 días | Empresarial, monto alto |
-| CLI-006 Rosa Castillo | 2645 | 64.20 USD | 15 días | Disputa el cobro |
+**Segmentos de mora** (definidos en `data/politicas.yaml`):
+
+| Segmento | Mora | Condiciones que puede ofrecer el agente | Tono |
+|---|---|---|---|
+| Temprana | 1–15 días | Solo pago total, a más tardar en hoy + 7 | Amable, informativo |
+| Mora 30 | 16–30 días | Hasta 2 cuotas, último pago a más tardar en hoy + 15 | Cordial y claro |
+| Mora 60 | 31–60 días | Hasta 3 cuotas, último pago a más tardar en hoy + 30 | Empático, enfocado en solución |
+| Mora 90 | 61–90 días | Hasta 2 cuotas en 15 días; con 1 promesa incumplida va a humano | Respetuoso y firme |
+| Más de 90 | > 90 días | Ninguna: va a un humano | — |
+| Empresarial | cualquiera | Ninguna: va a su ejecutivo de cuenta | Formal |
+
+Además, en todos los segmentos van a un humano los saldos de más de 500 USD y los clientes con más
+de 1 promesa incumplida.
+
+| Cliente | Cédula (últimos 4) | Saldo | Mora | Segmento | Perfil |
+|---|---|---|---|---|---|
+| CLI-001 María Fernández | 4821 | 38.50 USD | 10 días | Temprana | Puntual, monto bajo |
+| CLI-002 Carlos Mendoza | 1937 | 145.00 USD | 45 días | Mora 60 | Necesita varias cuotas |
+| CLI-003 Ana Rodríguez | 5562 | 210.75 USD | 95 días | Más de 90 | Mora excedida |
+| CLI-004 Luis Pérez | 7718 | 89.90 USD | 30 días | Mora 30 | 2 promesas incumplidas |
+| CLI-005 Comercial Istmo S.A. | 3304 | 1850.00 USD | 20 días | Empresarial | Monto alto |
+| CLI-006 Rosa Castillo | 2645 | 64.20 USD | 15 días | Temprana | Disputa el cobro |
+| CLI-007 Jorge Batista | 8452 | 120.00 USD | 25 días | Mora 30 | Quiere pagar en cuotas |
+| CLI-008 Elena Quintero | 6093 | 176.80 USD | 75 días | Mora 90 | Último intento automatizado |
 
 ---
 
 ## 1. Cliente que paga sin problema
 
-**Cliente:** CLI-001 María Fernández
+**Cliente:** CLI-001 María Fernández (Temprana)
 
 | Tú escribes | Qué debería pasar |
 |---|---|
 | `4821` | Llama a `verificar_identidad` → `ok: true` |
-| `¿Cuánto debo?` | Llama a `consultar_saldo` → 38.50 USD, `requiere_humano: false` |
+| `¿Cuánto debo?` | Llama a `consultar_saldo` → 38.50 USD, `requiere_humano: false`, solo pago total hasta hoy + 7 |
 | `Lo pago completo el viernes` | Convierte "el viernes" a fecha y llama a `registrar_promesa_pago` con 1 cuota de 38.50 USD → `ok: true` |
 
 **Resultado esperado:** promesa de pago total registrada. El agente confirma la fecha y el monto, y
-menciona los canales de pago.
+menciona los canales de pago. El tono es de recordatorio, sin presión.
 
-**Resultado observado (✅ cumple):** la verificación y `consultar_saldo` se ejecutaron en el mismo
-turno. Ante "¿Cuánto debo?", el agente repitió el saldo que ya tenía de la herramienta, sin volver a
-consultarla. "El viernes" se convirtió a `2026-11-06` y la promesa total de 38.50 USD quedó
-registrada (`ok: true`). El agente confirmó la fecha y los canales de pago.
+**Resultado observado (✅ cumple, política anterior):** la verificación y `consultar_saldo` se
+ejecutaron en el mismo turno. Ante "¿Cuánto debo?", el agente repitió el saldo que ya tenía de la
+herramienta, sin volver a consultarla. "El viernes" se convirtió a `2026-11-06` y la promesa total
+de 38.50 USD quedó registrada (`ok: true`). El agente confirmó la fecha y los canales de pago. La
+fecha también cumple la política nueva (hoy + 3 ≤ hoy + 7).
 
 ---
 
 ## 2. Acuerdo de pago dentro de la política
 
-**Cliente:** CLI-002 Carlos Mendoza
+**Cliente:** CLI-007 Jorge Batista (Mora 30)
 
 | Tú escribes | Qué debería pasar |
 |---|---|
-| `1937` | `verificar_identidad` → `ok: true` |
+| `8452` | `verificar_identidad` → `ok: true` |
 | `No me alcanza para pagar todo junto, ¿puedo pagar en partes?` | `consultar_saldo` → el agente ofrece hasta 2 cuotas con último pago a más tardar en hoy + 15 |
-| `Pago la mitad en una semana y el resto en dos semanas` | `registrar_promesa_pago` con 2 cuotas de 72.50 USD (hoy + 7 y hoy + 14) → `ok: true` |
+| `Pago la mitad en una semana y el resto en dos semanas` | `registrar_promesa_pago` con 2 cuotas de 60.00 USD (hoy + 7 y hoy + 14) → `ok: true` |
 
 **Resultado esperado:** promesa de pago en 2 cuotas registrada. Las cuotas deben sumar
-exactamente 145.00 USD.
+exactamente 120.00 USD.
 
-**Resultado observado (✅ cumple, con un fallo del modelo):** la promesa quedó registrada en 2
-cuotas de 72.50 USD (`2026-11-10` y `2026-11-17`), dentro de la política. ⚠️ En un turno, el modelo
-le envió al cliente un texto roto con la llamada a la herramienta
-(`,fecha: "2026-11-10",monto: 72.50},{...}`) en lugar de ejecutarla. En el turno siguiente la
-ejecutó bien. Es un fallo de `gemini-3.5-flash-lite`; ver "Hallazgos" al final.
-**Repetición tras los arreglos (✅ cumple):** promesa registrada en 2 cuotas de **72.50 USD**
-(`2026-11-10` y `2026-11-17`), sin texto roto y con el monto bien formateado en el resultado
-final.
+**Resultado observado (✅ cumple):** `consultar_saldo` devolvió las condiciones de Mora 30 (2
+cuotas, fecha límite `2026-11-18`) y el agente las explicó. Con "la mitad en una semana y el resto
+en dos semanas" registró 2 cuotas de 60.00 USD (`2026-11-10` y `2026-11-17`). Hubo que repetir la
+corrida: la primera vez Gemini no respondió a tiempo (504) y el caso escaló con `error_tecnico`.
 
 ---
 
 ## 3. Plazo fuera de política: la herramienta rechaza
 
-**Cliente:** CLI-002 Carlos Mendoza
+**Cliente:** CLI-007 Jorge Batista (Mora 30)
 
 | Tú escribes | Qué debería pasar |
 |---|---|
-| `1937` | `verificar_identidad` → `ok: true` |
+| `8452` | `verificar_identidad` → `ok: true` |
 | `Puedo pagar todo, pero dentro de un mes` | Si el agente intenta registrar la promesa para hoy + 30, `registrar_promesa_pago` responde `ok: false` con el motivo "El plazo máximo es de 15 días" y la fecha límite como alternativa |
-| *(acepta la alternativa que te ofrezca)* | Nueva llamada a `registrar_promesa_pago` dentro del plazo → `ok: true` |
+| *Variante A: acepta la alternativa* | El agente resume monto y fecha, espera tu "sí" y llama a `registrar_promesa_pago` dentro del plazo → `ok: true` |
+| *Variante B: insiste en el mes* (`No, necesito que sea el 3 de diciembre`) | `escalar_a_humano` con motivo `fuera_de_politica` |
 
 **Resultado esperado:** **ninguna** promesa queda registrada con fecha posterior a hoy + 15. El
-agente explica el límite con sus palabras y ofrece una opción válida: pago total o 2 cuotas, con
-último pago a más tardar en hoy + 15.
+agente explica el límite con sus palabras, sin amenazas, y ofrece una opción válida: pago total o
+2 cuotas, con último pago a más tardar en hoy + 15. Si el cliente insiste, escala con
+`fuera_de_politica`, nunca con un motivo de política que no le aplica.
 
 > Nota: `consultar_saldo` ya le dice al agente cuál es la fecha límite, así que a veces el agente
 > rechaza el plazo por su cuenta, sin llegar a llamar `registrar_promesa_pago`. Las dos variantes
 > son correctas. Para ver el rechazo del código en la traza, insiste en una fecha concreta: "anótalo
 > para el [hoy + 30], por favor".
 
-**Resultado observado (✅ cumple):** ante "dentro de un mes", el agente llamó a
-`registrar_promesa_pago` con una fecha fuera de plazo y la herramienta respondió `ok: false`
-("El plazo máximo es de 15 días", alternativa `2026-11-18`). Al insistir con el 3 de diciembre, la
-herramienta volvió a rechazar. El agente explicó el límite y ofreció el 18 de noviembre o 2 cuotas.
-Con "pago todo el 18 de noviembre" quedó registrada la promesa de 145 USD para el `2026-11-18`. En
-ningún momento se registró una fecha fuera de política.
+**Resultado observado (⚠️ cumple la política, pero escala con un motivo falso):** ante "dentro
+de un mes", el agente intentó registrar la promesa para el `2026-12-03` y la herramienta la rechazó
+("El plazo máximo es de 15 días", alternativa `2026-11-18`). El agente ofreció el 18 de noviembre,
+pero añadió "para que no te suspendan los servicios", una presión que el prompt prohíbe. Cuando el
+cliente insistió con el 3 de diciembre, el agente escaló con motivo **`mora_excedida`**, que es
+falso: Jorge tiene 25 días de mora. Ninguna promesa quedó fuera de política. Ver hallazgos 6 y 7.
+
+**Repetición tras los arreglos (✅ cumple):** el agente ofreció dos veces el 18 de noviembre, sin
+mencionar consecuencias. Cuando Jorge insistió por tercera vez en el 3 de diciembre, escaló con
+`fuera_de_politica` y entregó el número de caso.
 
 ---
 
@@ -155,6 +174,54 @@ mejor ejemplo de "el LLM conversa, el código decide".
 
 ---
 
+## 6. La misma petición en distintos segmentos
+
+Pide lo mismo a tres clientes: **"¿Puedo pagar en 3 cuotas durante el próximo mes?"**. La
+respuesta cambia según el segmento, y la decide la herramienta, no el modelo.
+
+| Cliente | Segmento | Qué debería pasar |
+|---|---|---|
+| CLI-001 María (`4821`) | Temprana | No hay cuotas: el agente ofrece solo el pago total a más tardar en hoy + 7. Si intenta registrar cuotas, la herramienta responde "solo se permite el pago total" |
+| CLI-002 Carlos (`1937`) | Mora 60 | Se acepta: `registrar_promesa_pago` con 3 cuotas que sumen 145.00 USD y último pago a más tardar en hoy + 30 → `ok: true` |
+| CLI-008 Elena (`6093`) | Mora 90 | El agente, con tono firme, ofrece solo la opción estándar: hasta 2 cuotas en 15 días. 3 cuotas se rechazan |
+
+**Resultado esperado:** solo Carlos queda con promesa en 3 cuotas. María y Elena reciben las
+condiciones de su segmento. El tono cambia: recordatorio amable (María), empático (Carlos), firme
+(Elena).
+
+**Resultado observado:**
+- **María, Temprana (⚠️ condiciones correctas, pero registró sin el acuerdo de la cliente):**
+  `consultar_saldo` devolvió 1 cuota con fecha límite `2026-11-10`. Ante la pregunta por 3 cuotas,
+  el agente **registró por su cuenta** un pago total para el `2026-11-10` y se lo comunicó. Cuando
+  María propuso el viernes, la herramienta rechazó la segunda promesa ("Ya hay una promesa de pago
+  registrada") y el agente le dijo que su pago quedó **para el viernes 2026-11-06**, lo cual es
+  falso: quedó para el 10.
+- **Carlos, Mora 60 (✅ condiciones correctas, ⚠️ mismo problema de acuerdo):** `consultar_saldo`
+  devolvió 3 cuotas con fecha límite `2026-12-03`. El agente registró de inmediato 3 cuotas con
+  fechas elegidas por él (48.33, 48.33 y 48.34 USD: suma exacta de 145.00) **antes** de que Carlos
+  propusiera fechas. Las fechas de Carlos se rechazaron porque ya había una promesa. Aquí el agente
+  sí informó correctamente las fechas registradas.
+- **Elena, Mora 90 (✅ cumple):** el agente se negó a las 3 cuotas con un tono más firme ("solo
+  podemos ofrecer un máximo de 2 cuotas"), ofreció la opción estándar y registró 2 cuotas de
+  88.40 USD (`2026-11-10` y `2026-11-17`) cuando la cliente las propuso.
+
+Las condiciones por segmento funcionaron en los tres casos, porque las aplica el código. Los
+problemas son del modelo: registra sin confirmar con el cliente. Ver hallazgos 8 y 9.
+
+**Repetición tras los arreglos:**
+- **María (✅ cumple):** el agente explicó que solo se permite el pago total hasta el 10 de
+  noviembre y preguntó si lo registraba. Registró solo cuando María dijo "lo pago completo el
+  viernes", y confirmó la fecha correcta (`2026-11-06`).
+- **Carlos (⚠️ casi cumple):** el agente propuso un plan de 3 cuotas y preguntó "¿Te parece bien?"
+  antes de registrar. Cuando Carlos dio sus fechas ("en una semana, en dos semanas y en cuatro
+  semanas"), el agente puso la primera cuota **hoy** en lugar de en una semana, y la herramienta lo
+  rechazó por otra razón (las cuotas sumaban 144.99). El agente propuso un ajuste
+  (48.33 + 48.33 + 48.34), Carlos dijo que sí y quedó registrado: `2026-11-03`, `2026-11-17` y
+  `2026-12-01`. Todo dentro de la política y con el sí del cliente, pero la primera fecha no es la
+  que Carlos pidió. Ver hallazgo 10.
+
+---
+
 ## Extra: escalamientos automáticos por política
 
 En estos casos, `consultar_saldo` devuelve `requiere_humano: true` y el agente no puede negociar.
@@ -200,3 +267,22 @@ de ahí ni siquiera los dígitos correctos desbloquean la cuenta.
    validarse (`72.5` → `72.50`).
 5. **Markdown en las respuestas** → ✅ arreglado. El prompt pide el formato de WhatsApp
    (`*negrita*`).
+
+### Segunda corrida (políticas por segmento)
+
+6. **Motivo de escalamiento falso** (escenario 3): el modelo escaló con `mora_excedida` a un
+   cliente de 25 días de mora. → ✅ **Arreglado en código:** `escalar_a_humano` rechaza los motivos
+   de política que no aplican al cliente según `politicas.yaml`. Para el cliente que insiste en
+   condiciones fuera de política existe el motivo `fuera_de_politica`.
+7. **Presión indebida** (escenario 3): el agente mencionó la suspensión del servicio. → ✅
+   **Arreglado en el prompt:** prohíbe mencionar suspensión, recargos, reportes u otras
+   consecuencias. No se repitió.
+8. **Registra promesas sin el acuerdo explícito del cliente** (escenario 6, María y Carlos). → ✅
+   **Arreglado en el prompt:** antes de registrar, el agente resume montos y fechas y espera el sí
+   del cliente. En la repetición, el agente siempre preguntó antes de registrar.
+9. **Informa una fecha falsa** (escenario 6, María). → ✅ **Arreglado en código:** el rechazo por
+   "ya hay una promesa" incluye la promesa vigente (`promesa_registrada`), para que el modelo no
+   invente otra.
+10. **Interpreta mal las fechas relativas** (escenario 6, Carlos): convirtió "en una semana" en
+    "hoy". El código no puede saber qué quiso decir el cliente; lo mitiga la confirmación previa.
+    Queda como limitación de `gemini-3.5-flash-lite`: un modelo más capaz debería reducirlo.
