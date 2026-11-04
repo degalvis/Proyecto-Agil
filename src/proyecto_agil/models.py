@@ -4,9 +4,10 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, WithJsonSchema
 
-MotivoEscalamiento = Literal[
+# Motivos que el modelo puede usar al llamar a `escalar_a_humano`.
+MotivoEscalamientoAgente = Literal[
     "mora_excedida",
     "promesas_incumplidas",
     "monto_excedido",
@@ -14,10 +15,10 @@ MotivoEscalamiento = Literal[
     "disputa",
     "cliente_molesto",
     "solicita_humano",
-    "verificacion_fallida",
-    "limite_iteraciones",
-    "error_tecnico",
 ]
+# Motivos reservados al código: solo los usan la herramienta de verificación y el loop del agente.
+MotivoEscalamientoSistema = Literal["verificacion_fallida", "limite_iteraciones", "error_tecnico"]
+MotivoEscalamiento = MotivoEscalamientoAgente | MotivoEscalamientoSistema
 
 
 class ModeloInmutable(BaseModel):
@@ -82,8 +83,11 @@ class Politicas(ModeloInmutable):
 
 class Cuota(ModeloInmutable):
     # El modelo de lenguaje envía números; internamente se validan y guardan como Decimal.
+    # Se normaliza a 2 decimales para que 72.5 se muestre y guarde como 72.50.
     monto: Annotated[
-        Decimal, WithJsonSchema({"type": "number", "description": "Monto de la cuota en USD."})
+        Decimal,
+        AfterValidator(lambda monto: monto.quantize(Decimal("0.01"))),
+        WithJsonSchema({"type": "number", "description": "Monto de la cuota en USD."}),
     ] = Field(gt=0, decimal_places=2)
     fecha: date = Field(description="Fecha de pago comprometida (AAAA-MM-DD).")
 

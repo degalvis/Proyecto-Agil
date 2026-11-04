@@ -48,12 +48,12 @@ def test_wrong_digits_are_rejected_with_remaining_attempts(herramientas: Herrami
 
     resultado = herramientas.ejecutar("verificar_identidad", {"ultimos_4_cedula": "0000"}, caso)
 
-    assert resultado == {
-        "ok": False,
-        "motivo": "Los dígitos no coinciden.",
-        "intentos_restantes": 1,
-    }
+    assert resultado["ok"] is False
+    assert resultado["motivo"] == "Los dígitos no coinciden."
+    assert resultado["intentos_restantes"] == 1
+    assert "No escales" in resultado["instruccion"]
     assert caso.verificada is False
+    assert caso.escalamiento is None
 
 
 def test_repeated_failed_verification_escalates(
@@ -136,6 +136,14 @@ def test_full_payment_promise_is_registered(
     assert caso.promesa is not None
     assert caso.promesa.cuotas[0].monto == Decimal("38.50")
     assert repositorio.promesas == [caso.promesa]
+
+
+def test_promise_amounts_are_normalized_to_two_decimals(herramientas: Herramientas) -> None:
+    caso = caso_verificado(herramientas, "CLI-002")
+
+    resultado = promesa(herramientas, caso, (72.5, "2026-11-08"), (72.5, "2026-11-17"))
+
+    assert [c["monto"] for c in resultado["cuotas"]] == ["72.50", "72.50"]
 
 
 def test_two_installment_promise_is_registered(herramientas: Herramientas) -> None:
@@ -235,6 +243,8 @@ def test_escalation_returns_case_number_and_blocks_further_tools(
         ("verificar_identidad", {"ultimos_4_cedula": "12ab"}),
         ("consultar_saldo", {"cliente_id": "CLI-005"}),  # No se puede pedir otro cliente.
         ("escalar_a_humano", {"motivo": "otro", "resumen": "x"}),
+        # Motivo reservado al código: el modelo no puede escalar por verificación fallida.
+        ("escalar_a_humano", {"motivo": "verificacion_fallida", "resumen": "x"}),
     ],
 )
 def test_invalid_calls_return_error_instead_of_raising(

@@ -23,6 +23,7 @@ from proyecto_agil.models import (
     Cuota,
     Escalamiento,
     MotivoEscalamiento,
+    MotivoEscalamientoAgente,
     Politicas,
     PromesaPago,
 )
@@ -69,7 +70,7 @@ class EntradaRegistrarPromesaPago(Entrada):
 
 
 class EntradaEscalarAHumano(Entrada):
-    motivo: MotivoEscalamiento
+    motivo: MotivoEscalamientoAgente
     resumen: str = Field(
         min_length=1, max_length=500, description="Resumen breve del caso para el asesor humano."
     )
@@ -146,7 +147,14 @@ class Herramientas:
             self._politicas.conversacion.max_intentos_verificacion - caso.intentos_verificacion
         )
         if restantes > 0:
-            return _rechazo("Los dígitos no coinciden.", intentos_restantes=restantes)
+            return _rechazo(
+                "Los dígitos no coinciden.",
+                intentos_restantes=restantes,
+                instruccion=(
+                    "Pide amablemente al cliente que revise y escriba los dígitos de nuevo. "
+                    "No escales: esta herramienta escala sola si se agotan los intentos."
+                ),
+            )
 
         escalamiento = self.escalar(
             caso, "verificacion_fallida", "No se pudo verificar la identidad del cliente."
