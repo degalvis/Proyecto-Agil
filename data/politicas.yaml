@@ -1,10 +1,17 @@
 # Reglas de negocio del agente de cobranza. Las edita el equipo de cobranza, sin tocar código.
 # Los valores son SUPUESTOS del prototipo; en producción los define LLA.
-version: "2026-11-03"
+version: "2026-11-04"
+
+# Límites globales: ninguna campaña ni segmento puede ofrecer más que esto. Se valida al cargar el
+# archivo; si un segmento los supera, el programa no inicia. En el prototipo, las condiciones de cada
+# segmento hacen las veces de la campaña vigente.
+limites_globales:
+  max_dias_plazo: 60
+  max_cuotas: 4
 
 # Segmentos por días de mora, de menor a mayor y sin huecos: cada cliente cae en el primer segmento
 # cuyo `dias_mora_max` sea mayor o igual a su mora. Con más mora que el último segmento (> 90 días),
-# el caso pasa a recuperación especializada (humano).
+# el caso pasa a recuperación especializada (humano), también para clientes empresariales.
 segmentos:
   - nombre: temprana            # 1–15 días. Objetivo: recordar; muchos casos son olvidos.
     dias_mora_max: 15
@@ -35,14 +42,22 @@ segmentos:
       max_dias_plazo: 15
     max_promesas_incumplidas: 0 # Más estricto: con 1 promesa incumplida ya va a un humano.
 
+# Clientes empresariales: hasta 90 días de mora usan estas condiciones y este tono, en lugar de los
+# de su segmento.
+empresarial:
+  tono: "Formal. Trata al cliente de usted y cuida la relación comercial."
+  promesa_pago:
+    max_cuotas: 3
+    max_dias_plazo: 30
+
 escalamiento:
   max_promesas_incumplidas: 1         # Regla general; un segmento puede ser más estricto.
-  monto_maximo_para_agente: 500.00    # USD. Saldos mayores => humano.
-  escalar_empresariales: true         # Los clientes empresariales los gestiona su ejecutivo de cuenta.
+  monto_maximo_para_agente:           # USD. Saldos mayores => humano.
+    residencial: 500.00
+    empresarial: 3000.00
 
 conversacion:
   max_intentos_verificacion: 2
-  tono_empresarial: "Formal. Trata al cliente de usted y cuida la relación comercial."
   tono_por_defecto: "Cordial y respetuoso."   # Casos fuera de todo segmento (van a un humano).
 
 pago:

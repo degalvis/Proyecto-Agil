@@ -13,6 +13,7 @@ CEDULAS = {
     "CLI-001": "4821",
     "CLI-002": "1937",
     "CLI-003": "5562",
+    "CLI-005": "3304",
     "CLI-007": "8452",
     "CLI-008": "6093",
 }
@@ -111,6 +112,7 @@ def test_failed_verification_blocks_other_tools(herramientas: Herramientas) -> N
         ("CLI-007", 2, "2026-11-17"),  # Mora 30 (25 días): 2 cuotas, plazo de 15 días.
         ("CLI-002", 3, "2026-12-02"),  # Mora 60 (45 días): 3 cuotas, plazo de 30 días.
         ("CLI-008", 2, "2026-11-17"),  # Mora 90 (75 días): condiciones estándar, 15 días.
+        ("CLI-005", 3, "2026-12-02"),  # Empresarial (20 días): condiciones propias, 30 días.
     ],
 )
 def test_allowed_options_depend_on_delinquency_segment(

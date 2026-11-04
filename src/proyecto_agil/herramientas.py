@@ -29,7 +29,7 @@ from proyecto_agil.models import (
     Politicas,
     PromesaPago,
 )
-from proyecto_agil.politicas import evaluar_escalamiento
+from proyecto_agil.politicas import condiciones_para, evaluar_escalamiento
 from proyecto_agil.repositorio import RepositorioClientes
 
 Resultado = dict[str, Any]
@@ -275,10 +275,10 @@ class Herramientas:
         return self._repositorio.obtener(caso.cliente_id)
 
     def _condiciones(self, cliente: Cliente) -> PoliticaPromesaPago:
-        """Condiciones de pago del segmento del cliente. Solo se usa en casos que no escalan."""
-        segmento = self._politicas.segmento_para(cliente.dias_mora)
-        assert segmento is not None, "un caso sin segmento siempre escala"
-        return segmento.promesa_pago
+        """Condiciones de pago del cliente. Solo se usa en casos que no escalan."""
+        condiciones = condiciones_para(cliente, self._politicas)
+        assert condiciones is not None, "un caso sin segmento siempre escala"
+        return condiciones
 
     @staticmethod
     def _fecha_limite(caso: EstadoCaso, condiciones: PoliticaPromesaPago) -> date:

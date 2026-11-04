@@ -12,7 +12,6 @@ MotivoPolitica = Literal[
     "mora_excedida",
     "promesas_incumplidas",
     "monto_excedido",
-    "cliente_empresarial",
 ]
 # Motivos que el modelo puede usar al llamar a `escalar_a_humano`.
 MotivoEscalamientoAgente = (
@@ -57,6 +56,18 @@ class PoliticaPromesaPago(ModeloInmutable):
     max_cuotas: int = Field(ge=1)
 
 
+class LimitesGlobales(ModeloInmutable):
+    """Tope que ningún segmento ni campaña puede superar."""
+
+    max_dias_plazo: int = Field(ge=0)
+    max_cuotas: int = Field(ge=1)
+
+
+class PoliticaEmpresarial(ModeloInmutable):
+    tono: str
+    promesa_pago: PoliticaPromesaPago
+
+
 class Segmento(ModeloInmutable):
     """Tramo de mora con sus propias condiciones y tono."""
 
@@ -68,15 +79,20 @@ class Segmento(ModeloInmutable):
     max_promesas_incumplidas: int | None = Field(default=None, ge=0)
 
 
+class MontoMaximoPorTipo(ModeloInmutable):
+    """Saldo máximo (USD) que gestiona el agente, según el tipo de cliente."""
+
+    residencial: Decimal = Field(gt=0)
+    empresarial: Decimal = Field(gt=0)
+
+
 class PoliticaEscalamiento(ModeloInmutable):
     max_promesas_incumplidas: int = Field(ge=0)
-    monto_maximo_para_agente: Decimal = Field(gt=0)
-    escalar_empresariales: bool
+    monto_maximo_para_agente: MontoMaximoPorTipo
 
 
 class PoliticaConversacion(ModeloInmutable):
     max_intentos_verificacion: int = Field(ge=1)
-    tono_empresarial: str
     tono_por_defecto: str
 
 
@@ -86,7 +102,9 @@ class PoliticaPago(ModeloInmutable):
 
 class Politicas(ModeloInmutable):
     version: str
+    limites_globales: LimitesGlobales
     segmentos: list[Segmento] = Field(min_length=1)
+    empresarial: PoliticaEmpresarial
     escalamiento: PoliticaEscalamiento
     conversacion: PoliticaConversacion
     pago: PoliticaPago
@@ -99,6 +117,24 @@ class Politicas(ModeloInmutable):
         nombres = [s.nombre for s in self.segmentos]
         if len(nombres) != len(set(nombres)):
             raise ValueError("los nombres de los segmentos deben ser únicos")
+        return self
+
+    @model_validator(mode="after")
+    def _respeta_limites_globales(self) -> "Politicas":
+        limites = self.limites_globales
+        condiciones = [(f"segmento '{s.nombre}'", s.promesa_pago) for s in self.segmentos]
+        condiciones.append(("empresarial", self.empresarial.promesa_pago))
+        for nombre, promesa in condiciones:
+            if promesa.max_dias_plazo > limites.max_dias_plazo:
+                raise ValueError(
+                    f"{nombre}: max_dias_plazo ({promesa.max_dias_plazo}) supera el límite global "
+                    f"({limites.max_dias_plazo})"
+                )
+            if promesa.max_cuotas > limites.max_cuotas:
+                raise ValueError(
+                    f"{nombre}: max_cuotas ({promesa.max_cuotas}) supera el límite global "
+                    f"({limites.max_cuotas})"
+                )
         return self
 
     @property

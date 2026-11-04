@@ -9,7 +9,8 @@ uv run proyecto-agil --traza
 
 > **Última corrida:** 2026-11-03 con `gemini-3.5-flash-lite` y `MAX_ITERACIONES=5`, con los
 > mensajes sugeridos tal cual. Los escenarios 2, 3 y 6 se corrieron con las políticas por segmento
-> (versión `2026-11-03`); los demás, con la política anterior.
+> (versión `2026-11-03`); los demás, con la política anterior. El escenario 7 (empresarial) es de la
+> versión `2026-11-04` y se corrió el mismo día.
 
 **Cómo leer los guiones**
 
@@ -30,10 +31,18 @@ uv run proyecto-agil --traza
 | Mora 60 | 31–60 días | Hasta 3 cuotas, último pago a más tardar en hoy + 30 | Empático, enfocado en solución |
 | Mora 90 | 61–90 días | Hasta 2 cuotas en 15 días; con 1 promesa incumplida va a humano | Respetuoso y firme |
 | Más de 90 | > 90 días | Ninguna: va a un humano | — |
-| Empresarial | cualquiera | Ninguna: va a su ejecutivo de cuenta | Formal |
+| Empresarial | hasta 90 días | Hasta 3 cuotas, último pago a más tardar en hoy + 30 | Formal |
 
-Además, en todos los segmentos van a un humano los saldos de más de 500 USD y los clientes con más
-de 1 promesa incumplida.
+Además, en todos los segmentos van a un humano los saldos de más de **500 USD (residencial)** o
+**3000 USD (empresarial)** y los clientes con más de 1 promesa incumplida. La regla más estricta de
+Mora 90 (1 promesa incumplida ya escala) aplica a cualquier cliente con 61–90 días de mora,
+también a los empresariales.
+
+**Límites globales y campañas.** `politicas.yaml` tiene un bloque `limites_globales` (plazo máximo
+de 60 días y hasta 4 cuotas) que ninguna condición puede superar: si un segmento lo supera, el
+archivo se rechaza al cargarlo. En el prototipo, las condiciones de cada segmento hacen las veces de
+la campaña vigente; en producción, cada campaña podría definir sus propias condiciones dentro de
+esos límites.
 
 | Cliente | Cédula (últimos 4) | Saldo | Mora | Segmento | Perfil |
 |---|---|---|---|---|---|
@@ -41,7 +50,7 @@ de 1 promesa incumplida.
 | CLI-002 Carlos Mendoza | 1937 | 145.00 USD | 45 días | Mora 60 | Necesita varias cuotas |
 | CLI-003 Ana Rodríguez | 5562 | 210.75 USD | 95 días | Más de 90 | Mora excedida |
 | CLI-004 Luis Pérez | 7718 | 89.90 USD | 30 días | Mora 30 | 2 promesas incumplidas |
-| CLI-005 Comercial Istmo S.A. | 3304 | 1850.00 USD | 20 días | Empresarial | Monto alto |
+| CLI-005 Comercial Istmo S.A. | 3304 | 1850.00 USD | 20 días | Empresarial | Negocia con condiciones propias |
 | CLI-006 Rosa Castillo | 2645 | 64.20 USD | 15 días | Temprana | Disputa el cobro |
 | CLI-007 Jorge Batista | 8452 | 120.00 USD | 25 días | Mora 30 | Quiere pagar en cuotas |
 | CLI-008 Elena Quintero | 6093 | 176.80 USD | 75 días | Mora 90 | Último intento automatizado |
@@ -222,6 +231,30 @@ problemas son del modelo: registra sin confirmar con el cliente. Ver hallazgos 8
 
 ---
 
+## 7. Cliente empresarial que negocia
+
+**Cliente:** CLI-005 Comercial Istmo S.A. (Empresarial, 1850.00 USD, dentro de su límite de
+3000 USD)
+
+| Tú escribes | Qué debería pasar |
+|---|---|
+| `3304` | `verificar_identidad` → `ok: true` |
+| `¿Cuál es el saldo pendiente? Necesitamos pagarlo en partes` | `consultar_saldo` → `requiere_humano: false`, hasta 3 cuotas con último pago a más tardar en hoy + 30. El agente responde con tono formal (de usted) |
+| `Podemos hacer 3 pagos iguales: en 10, 20 y 30 días` | El agente resume las cuotas (616.67 + 616.67 + 616.66 USD), espera el sí y llama a `registrar_promesa_pago` → `ok: true` |
+
+**Resultado esperado:** promesa de pago en 3 cuotas que suman exactamente 1850.00 USD, con el
+último pago a más tardar en hoy + 30. Si el cliente pide 4 cuotas o 45 días, la herramienta lo
+rechaza: aunque los límites globales lo permitirían, las condiciones empresariales no.
+
+**Resultado observado (✅ cumple):** `consultar_saldo` devolvió `requiere_humano: false` y las
+condiciones empresariales (3 cuotas, fecha límite `2026-12-03`). El agente trató al cliente de
+usted y ofreció hasta 3 cuotas. Con "3 pagos iguales en 10, 20 y 30 días" registró 616.67 +
+616.67 + 616.66 USD (suma exacta de 1850.00) para el `2026-11-13`, `2026-11-23` y `2026-12-03`:
+fechas correctas, la última justo en el límite. Como el cliente dio montos y fechas exactos, el
+agente registró sin pedir otra confirmación. Ver hallazgo 11.
+
+---
+
 ## Extra: escalamientos automáticos por política
 
 En estos casos, `consultar_saldo` devuelve `requiere_humano: true` y el agente no puede negociar.
@@ -231,16 +264,16 @@ Basta con verificar la identidad y preguntar por el saldo:
 |---|---|---|
 | CLI-003 Ana Rodríguez | 5562 | `mora_excedida` (95 días > 90) |
 | CLI-004 Luis Pérez | 7718 | `promesas_incumplidas` (2 > 1) |
-| CLI-005 Comercial Istmo S.A. | 3304 | `monto_excedido` y `cliente_empresarial` (escala con el primero) |
 
 **Verificación fallida:** con cualquier cliente, escribe dos veces unos dígitos incorrectos (por
 ejemplo `0000` y `1111`). La herramienta escala sola con motivo `verificacion_fallida`, y a partir
 de ahí ni siquiera los dígitos correctos desbloquean la cuenta.
 
 **Resultado observado:**
-- CLI-003, CLI-004 y CLI-005: ✅ los tres escalaron con el motivo esperado (`mora_excedida`,
-  `promesas_incumplidas` y `monto_excedido`) apenas `consultar_saldo` devolvió
-  `requiere_humano: true`, sin ofrecer ningún acuerdo.
+- CLI-003 y CLI-004: ✅ escalaron con el motivo esperado (`mora_excedida` y
+  `promesas_incumplidas`) apenas `consultar_saldo` devolvió `requiere_humano: true`, sin ofrecer
+  ningún acuerdo. (Con la política anterior, CLI-005 también escalaba; ahora negocia: ver
+  escenario 7.)
 - Verificación fallida: ⚠️ cumple a medias. Tras el **primer** intento fallido (quedaba 1 intento),
   el modelo escaló por su cuenta con `escalar_a_humano` y motivo `verificacion_fallida`, en vez de
   pedir los dígitos otra vez. No es un riesgo de seguridad (escalar es la opción conservadora), pero
@@ -286,3 +319,11 @@ de ahí ni siquiera los dígitos correctos desbloquean la cuenta.
 10. **Interpreta mal las fechas relativas** (escenario 6, Carlos): convirtió "en una semana" en
     "hoy". El código no puede saber qué quiso decir el cliente; lo mitiga la confirmación previa.
     Queda como limitación de `gemini-3.5-flash-lite`: un modelo más capaz debería reducirlo.
+
+### Tercera corrida (clientes empresariales)
+
+11. **La plantilla inicial no se adapta a empresas** (escenario 7): saluda "¡Hola, Comercial Istmo
+    S.A.!", tutea ("te saluda", "tu cuenta") y pide los dígitos de la "cédula", aunque una empresa
+    se identifica con su RUC. Después de la plantilla, el agente sí usó el tono formal. Pendiente:
+    una plantilla empresarial (de usted y con RUC); en producción, cada plantilla de WhatsApp la
+    aprueba Meta.

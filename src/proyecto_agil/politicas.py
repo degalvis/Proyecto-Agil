@@ -9,7 +9,7 @@ import yaml
 from pydantic import ValidationError
 
 from proyecto_agil.config import ConfigError
-from proyecto_agil.models import Cliente, MotivoPolitica, Politicas
+from proyecto_agil.models import Cliente, MotivoPolitica, PoliticaPromesaPago, Politicas
 
 
 def cargar_politicas(ruta: Path) -> Politicas:
@@ -35,16 +35,27 @@ def evaluar_escalamiento(cliente: Cliente, politicas: Politicas) -> list[MotivoP
         max_promesas = segmento.max_promesas_incumplidas
     if cliente.promesas_incumplidas > max_promesas:
         motivos.append("promesas_incumplidas")
-    if cliente.saldo_vencido > reglas.monto_maximo_para_agente:
+    if cliente.saldo_vencido > getattr(reglas.monto_maximo_para_agente, cliente.tipo):
         motivos.append("monto_excedido")
-    if reglas.escalar_empresariales and cliente.tipo == "empresarial":
-        motivos.append("cliente_empresarial")
     return motivos
+
+
+def condiciones_para(cliente: Cliente, politicas: Politicas) -> PoliticaPromesaPago | None:
+    """Condiciones de pago que el agente puede ofrecer, o None si la mora supera todo segmento.
+
+    Los empresariales usan sus propias condiciones; los residenciales, las de su segmento.
+    """
+    segmento = politicas.segmento_para(cliente.dias_mora)
+    if segmento is None:
+        return None
+    if cliente.tipo == "empresarial":
+        return politicas.empresarial.promesa_pago
+    return segmento.promesa_pago
 
 
 def tono_para(cliente: Cliente, politicas: Politicas) -> str:
     """Tono que debe usar el agente con este cliente, según su tipo y su segmento de mora."""
     if cliente.tipo == "empresarial":
-        return politicas.conversacion.tono_empresarial
+        return politicas.empresarial.tono
     segmento = politicas.segmento_para(cliente.dias_mora)
     return segmento.tono if segmento else politicas.conversacion.tono_por_defecto
