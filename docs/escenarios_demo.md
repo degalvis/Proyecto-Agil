@@ -1,10 +1,12 @@
 # Escenarios de demo
 
 Guiones para probar el agente en vivo con Gemini. Córrelos con la traza activada para ver qué
-herramientas usa el agente y qué responde el código:
+herramientas usa el agente y qué responde el código. Sirven tanto en el CLI como en la interfaz
+gráfica:
 
 ```bash
-uv run proyecto-agil --traza
+uv run proyecto-agil --traza          # CLI
+uv run --extra ui proyecto-agil-ui    # interfaz gráfica (la traza está activa por defecto)
 ```
 
 > **Última corrida:** 2026-11-03 con `gemini-3.5-flash-lite` y `MAX_ITERACIONES=5`, con los
@@ -19,8 +21,10 @@ uv run proyecto-agil --traza
   garantizan las herramientas, no el prompt.
 - **Las fechas son relativas al día en que corres la demo.** "Hoy + 7" significa 7 días después
   de hoy.
-- **Para salir**, escribe `/salir`. El CLI muestra el resultado final: promesa registrada, caso
-  escalado o sin acuerdo.
+- **Para salir**, en el CLI escribe `/salir` y verás el resultado final: promesa registrada,
+  caso escalado o sin acuerdo. En la interfaz gráfica, el resultado aparece como aviso en el chat
+  y en el panel *Estado del caso*; para pasar a otro escenario, elige otro cliente y pulsa
+  **Reiniciar conversación**.
 
 **Segmentos de mora** (definidos en `data/politicas.yaml`):
 
