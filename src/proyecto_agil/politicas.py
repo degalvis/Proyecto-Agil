@@ -59,3 +59,21 @@ def tono_para(cliente: Cliente, politicas: Politicas) -> str:
         return politicas.empresarial.tono
     segmento = politicas.segmento_para(cliente.dias_mora)
     return segmento.tono if segmento else politicas.conversacion.tono_por_defecto
+
+
+NOMBRES_SEGMENTO = {
+    "temprana": "Temprana",
+    "mora_30": "Mora 30",
+    "mora_60": "Mora 60",
+    "mora_90": "Mora 90",
+}
+
+
+def nombre_segmento(cliente: Cliente, politicas: Politicas) -> str:
+    """Nombre legible del segmento del cliente, para mostrarlo en el CLI y en la interfaz."""
+    segmento = politicas.segmento_para(cliente.dias_mora)
+    if segmento is None:
+        return f"Más de {politicas.max_dias_mora_para_agente} días"
+    if cliente.tipo == "empresarial":
+        return "Empresarial"
+    return NOMBRES_SEGMENTO.get(segmento.nombre, segmento.nombre)

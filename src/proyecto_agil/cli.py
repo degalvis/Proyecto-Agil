@@ -5,6 +5,7 @@ import json
 import logging
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 from rich.console import Console
 from rich.json import JSON
@@ -14,13 +15,11 @@ from rich.table import Table
 
 from proyecto_agil import __version__
 from proyecto_agil.agente import Agente, PasoTraza, Sesion
-from proyecto_agil.config import DIR_DATOS, ConfigError, load_settings
-from proyecto_agil.herramientas import Herramientas
-from proyecto_agil.llm import crear_proveedor
-from proyecto_agil.models import Cliente
-from proyecto_agil.politicas import cargar_politicas
+from proyecto_agil.arranque import crear_agente
+from proyecto_agil.config import ConfigError, load_settings
+from proyecto_agil.models import Cliente, Politicas
+from proyecto_agil.politicas import nombre_segmento
 from proyecto_agil.prompts import mensaje_inicial
-from proyecto_agil.repositorio import RepositorioClientes
 
 EXIT_CONFIG_ERROR = 2
 COMANDO_SALIR = "/salir"
@@ -53,19 +52,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
 
     try:
-        settings = load_settings()
-        repositorio = RepositorioClientes.desde_json(DIR_DATOS / "clientes.json")
-        politicas = cargar_politicas(DIR_DATOS / "politicas.yaml")
+        agente, repositorio = crear_agente(load_settings())
     except ConfigError as exc:
         print(exc, file=sys.stderr)
         return EXIT_CONFIG_ERROR
 
-    herramientas = Herramientas(repositorio, politicas)
-    agente = Agente(crear_proveedor(settings), herramientas, settings.max_iteraciones)
     consola = Console()
 
     try:
-        cliente = _elegir_cliente(consola, repositorio.listar())
+        cliente = _elegir_cliente(consola, repositorio.listar(), agente.politicas)
         sesion = agente.iniciar_sesion(cliente)
         _chatear(consola, agente, sesion, cliente, mostrar_traza=args.traza)
     except (KeyboardInterrupt, EOFError):
@@ -73,9 +68,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 0
 
 
-def _elegir_cliente(consola: Console, clientes: list[Cliente]) -> Cliente:
+def _elegir_cliente(consola: Console, clientes: list[Cliente], politicas: Politicas) -> Cliente:
     tabla = Table(title="Clientes de la campaña (datos ficticios)")
-    for columna in ("#", "Cliente", "Tipo", "Saldo vencido", "Mora", "Promesas incump.", "Cédula"):
+    columnas = (
+        "#",
+        "Cliente",
+        "Tipo",
+        "Saldo vencido",
+        "Mora",
+        "Segmento",
+        "Promesas incump.",
+        "Cédula",
+    )
+    for columna in columnas:
         tabla.add_column(columna)
     for numero, cliente in enumerate(clientes, start=1):
         tabla.add_row(
@@ -84,6 +89,7 @@ def _elegir_cliente(consola: Console, clientes: list[Cliente]) -> Cliente:
             cliente.tipo,
             f"${cliente.saldo_vencido}",
             f"{cliente.dias_mora} días",
+            nombre_segmento(cliente, politicas),
             str(cliente.promesas_incumplidas),
             f"…{cliente.cedula_ultimos4}",
         )
@@ -154,3 +160,18 @@ def _mostrar_resultado(consola: Console, sesion: Sesion) -> None:
         resumen = "Conversación terminada sin acuerdo ni escalamiento."
     consola.rule("Resultado de la gestión")
     consola.print(resumen)
+
+
+def main_ui() -> int:
+    """Lanza la interfaz gráfica (Streamlit). Requiere el extra `ui`."""
+    try:
+        from streamlit.web import cli as streamlit_cli
+    except ImportError:
+        print(
+            "La interfaz gráfica necesita el extra 'ui': uv run --extra ui proyecto-agil-ui",
+            file=sys.stderr,
+        )
+        return EXIT_CONFIG_ERROR
+    ruta = Path(__file__).with_name("ui.py")
+    sys.argv = ["streamlit", "run", str(ruta), "--browser.gatherUsageStats=false", *sys.argv[1:]]
+    return streamlit_cli.main()

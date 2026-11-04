@@ -19,7 +19,7 @@ from proyecto_agil.llm import (
     ResultadoHerramienta,
     ResultadosHerramientas,
 )
-from proyecto_agil.models import Cliente, MotivoEscalamiento
+from proyecto_agil.models import Cliente, MotivoEscalamiento, Politicas
 from proyecto_agil.politicas import tono_para
 from proyecto_agil.prompts import construir_system_prompt
 
@@ -60,6 +60,10 @@ class Agente:
         self._llm = llm
         self._herramientas = herramientas
         self._max_iteraciones = max_iteraciones
+
+    @property
+    def politicas(self) -> Politicas:
+        return self._herramientas.politicas
 
     def iniciar_sesion(self, cliente: Cliente, hoy: date | None = None) -> Sesion:
         caso = EstadoCaso(cliente_id=cliente.id, hoy=hoy or date.today())

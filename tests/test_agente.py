@@ -5,65 +5,19 @@ un modelo devuelve respuestas guionadas. Así se prueba el loop (ejecutar herram
 iteraciones, escalamiento), no la inteligencia del modelo.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from datetime import date
-from typing import Any
 
 import pytest
 
 from proyecto_agil.agente import MENSAJE_ESCALAMIENTO_AUTOMATICO, Agente, Sesion
 from proyecto_agil.herramientas import Herramientas
-from proyecto_agil.llm import (
-    DefinicionHerramienta,
-    ErrorLLM,
-    LlamadaHerramienta,
-    Mensaje,
-    MensajeAsistente,
-    ResultadosHerramientas,
-)
+from proyecto_agil.llm import ErrorLLM, MensajeAsistente, ResultadosHerramientas
 from proyecto_agil.models import Politicas
 from proyecto_agil.repositorio import RepositorioClientes
+from tests.llm_falso import LLMFalso, PasoGuion, pide, texto
 
 HOY = date(2026, 11, 2)
-
-PasoGuion = MensajeAsistente | Exception
-
-
-class LLMFalso:
-    """Devuelve los pasos del guion en orden. Si se acaba, repite el último."""
-
-    def __init__(self, guion: list[PasoGuion]) -> None:
-        self._guion = guion
-        self.historiales: list[list[Mensaje]] = []  # copia de lo que recibió en cada llamada
-
-    def generar(
-        self,
-        system_prompt: str,
-        historial: Sequence[Mensaje],
-        herramientas: Sequence[DefinicionHerramienta],
-    ) -> MensajeAsistente:
-        self.historiales.append(list(historial))
-        indice = min(len(self.historiales), len(self._guion)) - 1
-        paso = self._guion[indice]
-        if isinstance(paso, Exception):
-            raise paso
-        return paso
-
-
-def texto(contenido: str) -> MensajeAsistente:
-    return MensajeAsistente(texto=contenido)
-
-
-def pide(*llamadas: tuple[str, dict[str, Any]]) -> MensajeAsistente:
-    """Respuesta del LLM que pide una o más herramientas."""
-    return MensajeAsistente(
-        texto=None,
-        llamadas=[
-            LlamadaHerramienta(id=str(i), nombre=nombre, argumentos=argumentos)
-            for i, (nombre, argumentos) in enumerate(llamadas)
-        ],
-    )
-
 
 CrearAgente = Callable[..., tuple[Agente, Sesion, LLMFalso]]
 

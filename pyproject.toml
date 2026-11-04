@@ -14,6 +14,12 @@ dependencies = [
 
 [project.scripts]
 proyecto-agil = "proyecto_agil.cli:main"
+proyecto-agil-ui = "proyecto_agil.cli:main_ui"
+
+[project.optional-dependencies]
+ui = [
+    "streamlit>=1.66.1",
+]
 
 [build-system]
 requires = ["uv_build>=0.12.22,<0.13.0"]

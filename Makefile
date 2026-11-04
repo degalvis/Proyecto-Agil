@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install run test lint format check
+.PHONY: help install run ui test lint format check
 
 help: ## Muestra los comandos disponibles
 	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-10s %s\n", $$1, $$2}'
@@ -8,11 +8,14 @@ install: ## Instala dependencias y hooks de pre-commit
 	uv sync
 	uv run pre-commit install
 
+ui: ## Inicia la interfaz gráfica (Streamlit)
+	uv run --extra ui proyecto-agil-ui
+
 run: ## Inicia el chat simulado (argumentos extra, p. ej. ARGS="--traza")
 	uv run proyecto-agil $(ARGS)
 
 test: ## Ejecuta los tests con cobertura
-	uv run pytest --cov --cov-report=term-missing
+	uv run --extra ui pytest --cov --cov-report=term-missing
 
 lint: ## Revisa lint y formato
 	uv run ruff check .
