@@ -87,5 +87,35 @@
       {"fecha": "2026-10-28", "monto": "64.20", "canal": "banca en línea (pendiente de aplicar)"},
       {"fecha": "2026-09-14", "monto": "64.20", "canal": "banca en línea"}
     ]
+  },
+  {
+    "id": "CLI-007",
+    "nombre": "Jorge Batista",
+    "telefono": "+507 6789-0107",
+    "cedula_ultimos4": "8452",
+    "tipo": "residencial",
+    "servicios": ["Internet fibra 300 Mbps", "Telefonía móvil pospago"],
+    "saldo_vencido": "120.00",
+    "dias_mora": 25,
+    "promesas_incumplidas": 0,
+    "historial_pagos": [
+      {"fecha": "2026-09-08", "monto": "60.00", "canal": "app Mi Liberty"},
+      {"fecha": "2026-08-07", "monto": "60.00", "canal": "app Mi Liberty"}
+    ]
+  },
+  {
+    "id": "CLI-008",
+    "nombre": "Elena Quintero",
+    "telefono": "+507 6890-1208",
+    "cedula_ultimos4": "6093",
+    "tipo": "residencial",
+    "servicios": ["Internet fibra 200 Mbps", "TV cable HD"],
+    "saldo_vencido": "176.80",
+    "dias_mora": 75,
+    "promesas_incumplidas": 0,
+    "historial_pagos": [
+      {"fecha": "2026-07-15", "monto": "88.40", "canal": "sucursal"},
+      {"fecha": "2026-06-14", "monto": "88.40", "canal": "sucursal"}
+    ]
   }
 ]

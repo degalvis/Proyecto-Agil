@@ -9,7 +9,7 @@ import yaml
 from pydantic import ValidationError
 
 from proyecto_agil.config import ConfigError
-from proyecto_agil.models import Cliente, MotivoEscalamiento, Politicas
+from proyecto_agil.models import Cliente, MotivoPolitica, Politicas
 
 
 def cargar_politicas(ruta: Path) -> Politicas:
@@ -23,16 +23,28 @@ def cargar_politicas(ruta: Path) -> Politicas:
         raise ConfigError(f"Archivo de políticas inválido ({ruta}):\n{exc}") from None
 
 
-def evaluar_escalamiento(cliente: Cliente, politicas: Politicas) -> list[MotivoEscalamiento]:
+def evaluar_escalamiento(cliente: Cliente, politicas: Politicas) -> list[MotivoPolitica]:
     """Devuelve los motivos por los que el caso debe gestionarlo un humano (vacío si ninguno)."""
     reglas = politicas.escalamiento
-    motivos: list[MotivoEscalamiento] = []
-    if cliente.dias_mora > reglas.max_dias_mora_para_agente:
+    segmento = politicas.segmento_para(cliente.dias_mora)
+    motivos: list[MotivoPolitica] = []
+    if segmento is None:
         motivos.append("mora_excedida")
-    if cliente.promesas_incumplidas > reglas.max_promesas_incumplidas:
+    max_promesas = reglas.max_promesas_incumplidas
+    if segmento is not None and segmento.max_promesas_incumplidas is not None:
+        max_promesas = segmento.max_promesas_incumplidas
+    if cliente.promesas_incumplidas > max_promesas:
         motivos.append("promesas_incumplidas")
     if cliente.saldo_vencido > reglas.monto_maximo_para_agente:
         motivos.append("monto_excedido")
     if reglas.escalar_empresariales and cliente.tipo == "empresarial":
         motivos.append("cliente_empresarial")
     return motivos
+
+
+def tono_para(cliente: Cliente, politicas: Politicas) -> str:
+    """Tono que debe usar el agente con este cliente, según su tipo y su segmento de mora."""
+    if cliente.tipo == "empresarial":
+        return politicas.conversacion.tono_empresarial
+    segmento = politicas.segmento_para(cliente.dias_mora)
+    return segmento.tono if segmento else politicas.conversacion.tono_por_defecto

@@ -20,6 +20,7 @@ from proyecto_agil.llm import (
     ResultadosHerramientas,
 )
 from proyecto_agil.models import Cliente, MotivoEscalamiento
+from proyecto_agil.politicas import tono_para
 from proyecto_agil.prompts import construir_system_prompt
 
 logger = logging.getLogger(__name__)
@@ -62,7 +63,8 @@ class Agente:
 
     def iniciar_sesion(self, cliente: Cliente, hoy: date | None = None) -> Sesion:
         caso = EstadoCaso(cliente_id=cliente.id, hoy=hoy or date.today())
-        return Sesion(caso=caso, system_prompt=construir_system_prompt(cliente, caso.hoy))
+        tono = tono_para(cliente, self._herramientas.politicas)
+        return Sesion(caso=caso, system_prompt=construir_system_prompt(cliente, caso.hoy, tono))
 
     def responder(self, sesion: Sesion, texto: str) -> str:
         """Procesa un mensaje del cliente y devuelve la respuesta del agente."""

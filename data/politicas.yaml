@@ -1,19 +1,49 @@
 # Reglas de negocio del agente de cobranza. Las edita el equipo de cobranza, sin tocar código.
 # Los valores son SUPUESTOS del prototipo; en producción los define LLA.
-version: "2026-11-01"
+version: "2026-11-03"
 
-promesa_pago:
-  max_dias_plazo: 15        # La última cuota debe pagarse como máximo 15 días después de hoy.
-  max_cuotas: 2             # 1 cuota = pago total.
+# Segmentos por días de mora, de menor a mayor y sin huecos: cada cliente cae en el primer segmento
+# cuyo `dias_mora_max` sea mayor o igual a su mora. Con más mora que el último segmento (> 90 días),
+# el caso pasa a recuperación especializada (humano).
+segmentos:
+  - nombre: temprana            # 1–15 días. Objetivo: recordar; muchos casos son olvidos.
+    dias_mora_max: 15
+    tono: "Amable e informativo. Trátalo como un recordatorio, sin presión."
+    promesa_pago:
+      max_cuotas: 1             # Solo pago total...
+      max_dias_plazo: 7         # ...a más tardar 7 días después de hoy.
+
+  - nombre: mora_30             # 16–30 días. Objetivo: conseguir el pago o un compromiso.
+    dias_mora_max: 30
+    tono: "Cordial y claro. Explica las opciones de forma directa."
+    promesa_pago:
+      max_cuotas: 2
+      max_dias_plazo: 15
+
+  - nombre: mora_60             # 31–60 días. Objetivo: un acuerdo antes de que la deuda se agrave.
+    dias_mora_max: 60
+    tono: "Empático y enfocado en encontrar una solución que el cliente pueda cumplir."
+    promesa_pago:
+      max_cuotas: 3
+      max_dias_plazo: 30
+
+  - nombre: mora_90             # 61–90 días. Objetivo: último intento automatizado.
+    dias_mora_max: 90
+    tono: "Respetuoso y firme. Ofrece solo las condiciones estándar, sin alternativas adicionales."
+    promesa_pago:
+      max_cuotas: 2
+      max_dias_plazo: 15
+    max_promesas_incumplidas: 0 # Más estricto: con 1 promesa incumplida ya va a un humano.
 
 escalamiento:
-  max_dias_mora_para_agente: 90       # Con más días de mora, el caso lo gestiona un humano.
-  max_promesas_incumplidas: 1         # Más promesas incumplidas que esto => humano.
+  max_promesas_incumplidas: 1         # Regla general; un segmento puede ser más estricto.
   monto_maximo_para_agente: 500.00    # USD. Saldos mayores => humano.
-  escalar_empresariales: true         # Los clientes empresariales tienen ejecutivo asignado.
+  escalar_empresariales: true         # Los clientes empresariales los gestiona su ejecutivo de cuenta.
 
 conversacion:
   max_intentos_verificacion: 2
+  tono_empresarial: "Formal. Trata al cliente de usted y cuida la relación comercial."
+  tono_por_defecto: "Cordial y respetuoso."   # Casos fuera de todo segmento (van a un humano).
 
 pago:
   canales:

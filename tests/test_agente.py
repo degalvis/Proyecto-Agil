@@ -228,3 +228,12 @@ def test_case_out_of_policy_cannot_be_negotiated_even_if_llm_tries(
     assert rechazo["ok"] is False
     assert "requiere un asesor humano" in rechazo["motivo"]
     assert sesion.caso.promesa is None
+
+
+def test_system_prompt_uses_the_tone_of_the_customer_segment(crear_agente: CrearAgente) -> None:
+    _, temprana, _ = crear_agente([texto("Hola")], cliente_id="CLI-001")
+    _, mora_90, _ = crear_agente([texto("Hola")], cliente_id="CLI-008")
+
+    assert "recordatorio" in temprana.system_prompt
+    assert "firme" in mora_90.system_prompt
+    assert "firme" not in temprana.system_prompt

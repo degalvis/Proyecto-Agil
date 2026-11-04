@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -24,6 +24,8 @@ from proyecto_agil.models import (
     Escalamiento,
     MotivoEscalamiento,
     MotivoEscalamientoAgente,
+    MotivoPolitica,
+    PoliticaPromesaPago,
     Politicas,
     PromesaPago,
 )
@@ -89,6 +91,10 @@ class Herramientas:
             "registrar_promesa_pago": (self.registrar_promesa_pago, EntradaRegistrarPromesaPago),
             "escalar_a_humano": (self.escalar_a_humano, EntradaEscalarAHumano),
         }
+
+    @property
+    def politicas(self) -> Politicas:
+        return self._politicas
 
     def definiciones(self) -> list[DefinicionHerramienta]:
         return [
@@ -168,7 +174,8 @@ class Herramientas:
         """Consulta el saldo vencido, los días de mora, los servicios y los pagos recientes.
 
         Indica además si el caso requiere un asesor humano (`requiere_humano`) y, si no, qué
-        opciones de pago están permitidas. Requiere identidad verificada.
+        opciones de pago están permitidas según el segmento de mora del cliente. Requiere
+        identidad verificada.
         """
         if not caso.verificada:
             return _rechazo("Primero verifica la identidad del cliente con verificar_identidad.")
@@ -192,9 +199,10 @@ class Herramientas:
                 "escalar_a_humano con el primer motivo indicado."
             )
         else:
+            condiciones = self._condiciones(cliente)
             resultado["opciones_permitidas"] = {
-                "max_cuotas": self._politicas.promesa_pago.max_cuotas,
-                "fecha_limite_ultimo_pago": self._fecha_limite(caso).isoformat(),
+                "max_cuotas": condiciones.max_cuotas,
+                "fecha_limite_ultimo_pago": self._fecha_limite(caso, condiciones).isoformat(),
             }
             resultado["canales_pago"] = self._politicas.pago.canales
         return resultado
@@ -204,14 +212,18 @@ class Herramientas:
     ) -> Resultado:
         """Registra el compromiso de pago del cliente: pago total (1 cuota) o en cuotas.
 
-        La suma de las cuotas debe ser igual al saldo vencido y las fechas deben respetar la
-        política. Si la propuesta no cumple, se rechaza explicando el motivo y la alternativa.
-        Requiere identidad verificada.
+        La suma de las cuotas debe ser igual al saldo vencido, y el número de cuotas y las fechas
+        deben respetar las opciones permitidas que indicó consultar_saldo. Si la propuesta no
+        cumple, se rechaza explicando el motivo y la alternativa. Requiere identidad verificada.
         """
         if not caso.verificada:
             return _rechazo("Primero verifica la identidad del cliente con verificar_identidad.")
         if caso.promesa is not None:
-            return _rechazo("Ya hay una promesa de pago registrada en esta conversación.")
+            return _rechazo(
+                "Ya hay una promesa de pago registrada en esta conversación; no se puede cambiar.",
+                promesa_registrada=[c.model_dump(mode="json") for c in caso.promesa.cuotas],
+                instruccion="Si mencionas la promesa, usa exactamente estas fechas y montos.",
+            )
 
         cliente = self._cliente(caso)
         if evaluar_escalamiento(cliente, self._politicas):
@@ -238,8 +250,18 @@ class Herramientas:
         """Transfiere el caso a un asesor humano y devuelve el número de caso.
 
         Úsala si el cliente disputa el cobro, está molesto o en situación vulnerable, pide hablar
-        con una persona, o si consultar_saldo indica `requiere_humano`.
+        con una persona, insiste en condiciones fuera de política después de ofrecerle las
+        permitidas (`fuera_de_politica`), o si consultar_saldo indica `requiere_humano` (en ese
+        caso, usa el motivo que indicó).
         """
+        if entrada.motivo in get_args(MotivoPolitica):
+            aplicables = evaluar_escalamiento(self._cliente(caso), self._politicas)
+            if entrada.motivo not in aplicables:
+                return _rechazo(
+                    f"El motivo '{entrada.motivo}' no aplica a este cliente según las políticas.",
+                    motivos_de_politica_aplicables=aplicables,
+                    instruccion="Usa el motivo que describa lo que pasó en la conversación.",
+                )
         escalamiento = self.escalar(caso, entrada.motivo, entrada.resumen)
         return {
             "ok": True,
@@ -252,18 +274,31 @@ class Herramientas:
     def _cliente(self, caso: EstadoCaso) -> Cliente:
         return self._repositorio.obtener(caso.cliente_id)
 
-    def _fecha_limite(self, caso: EstadoCaso) -> date:
-        return caso.hoy + timedelta(days=self._politicas.promesa_pago.max_dias_plazo)
+    def _condiciones(self, cliente: Cliente) -> PoliticaPromesaPago:
+        """Condiciones de pago del segmento del cliente. Solo se usa en casos que no escalan."""
+        segmento = self._politicas.segmento_para(cliente.dias_mora)
+        assert segmento is not None, "un caso sin segmento siempre escala"
+        return segmento.promesa_pago
+
+    @staticmethod
+    def _fecha_limite(caso: EstadoCaso, condiciones: PoliticaPromesaPago) -> date:
+        return caso.hoy + timedelta(days=condiciones.max_dias_plazo)
 
     def _validar_cuotas(
         self, caso: EstadoCaso, cliente: Cliente, cuotas: list[Cuota]
     ) -> Resultado | None:
-        max_cuotas = self._politicas.promesa_pago.max_cuotas
-        fecha_limite = self._fecha_limite(caso)
+        condiciones = self._condiciones(cliente)
+        max_cuotas = condiciones.max_cuotas
+        fecha_limite = self._fecha_limite(caso, condiciones)
         fechas = [c.fecha for c in cuotas]
         total = sum((c.monto for c in cuotas), start=Decimal(0))
 
         if len(cuotas) > max_cuotas:
+            if max_cuotas == 1:
+                return _rechazo(
+                    "En este caso solo se permite el pago total, en una sola fecha.",
+                    alternativa="Propón un único pago por el saldo completo.",
+                )
             return _rechazo(
                 f"Se permiten máximo {max_cuotas} cuotas.",
                 alternativa=f"Propón hasta {max_cuotas}.",
@@ -272,7 +307,7 @@ class Herramientas:
             return _rechazo("Las fechas de pago no pueden estar en el pasado.")
         if max(fechas) > fecha_limite:
             return _rechazo(
-                f"El plazo máximo es de {self._politicas.promesa_pago.max_dias_plazo} días.",
+                f"El plazo máximo es de {condiciones.max_dias_plazo} días.",
                 alternativa=f"El último pago debe ser a más tardar el {fecha_limite.isoformat()}.",
             )
         if fechas != sorted(set(fechas)):
